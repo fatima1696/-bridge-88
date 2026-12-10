@@ -1,0 +1,80 @@
+# Save this file in your repository as  .github/workflows/render-video.yml
+# (GitHub web page: Add file -> Create new file -> type the whole path above as the file name -> paste -> Commit).
+#
+# Run it from the Actions tab: "Render Millennium Bridge video" -> Run workflow.
+# When it finishes, the MP4 (and a contact sheet of stills) is under "Artifacts" at the bottom of the run page.
+#
+# What it does: install -> pull in the video-assets library -> build with Vite -> open the page in headless Chrome -> capture all 1800 frames
+# (60 s x 30 fps, 1080x1920) -> join them into an MP4 with ffmpeg -> make a contact sheet -> upload.
+# Note: this project has no audio, so the MP4 is silent.
+name: Render Millennium Bridge video
+
+# >>> Change YOUR-USERNAME to your GitHub username (the account that owns the video-assets repository) <<<
+env:
+  ASSETS_REPO: YOUR-USERNAME/video-assets
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "scripts/**"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install project packages
+        run: npm install
+
+      - name: Install headless Chrome for Playwright
+        run: npx playwright install --with-deps chromium
+
+      # GitHub's machines have no GPU. These flags let Chrome draw WebGL (Three.js) in software,
+      # otherwise the frames can come out black. Changes the script only on the render machine.
+      - name: Enable software WebGL for the renderer
+        run: |
+          sed -i 's|chromium.launch()|chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] })|' scripts/render-video.mjs
+          grep -n "chromium.launch" scripts/render-video.mjs
+
+      - name: Get my asset library (skies, textures, people, buildings)
+        run: |
+          git clone --depth 1 https://github.com/${{ env.ASSETS_REPO }}.git public/assets
+          ls public/assets
+
+      - name: Build
+        run: npm run build
+
+      - name: Render frames and MP4
+        run: npm run render
+
+      - name: Check the MP4 exists and is not empty
+        run: |
+          test -s output/millennium-bridge.mp4
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration -of default=nw=1 output/millennium-bridge.mp4
+
+      - name: Contact sheet and shot check
+        run: npm run qa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: millennium-bridge-video
+          path: |
+            output/millennium-bridge.mp4
+            output/contact_sheet.jpg
+          if-no-files-found: error
