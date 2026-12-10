@@ -9,9 +9,10 @@
 # Note: this project has no audio, so the MP4 is silent.
 name: Render Millennium Bridge video
 
-# >>> Change YOUR-USERNAME to your GitHub username (the account that owns the video-assets repository) <<<
+# The asset library repo is found automatically on the same account as this repo.
+# It must be named "video-assets" and be Public. It can hold video-assets.zip or the unzipped folders.
 env:
-  ASSETS_REPO: YOUR-USERNAME/video-assets
+  ASSETS_REPO: ${{ github.repository_owner }}/video-assets
 
 on:
   workflow_dispatch:
@@ -54,8 +55,16 @@ jobs:
 
       - name: Get my asset library (skies, textures, people, buildings)
         run: |
-          git clone --depth 1 https://github.com/${{ env.ASSETS_REPO }}.git public/assets
+          git clone --depth 1 https://github.com/${{ env.ASSETS_REPO }}.git assets-repo
+          mkdir -p public
+          if [ -f assets-repo/video-assets.zip ]; then
+            unzip -q assets-repo/video-assets.zip -d assets-unzipped
+            mv assets-unzipped/video-assets public/assets
+          else
+            mv assets-repo public/assets
+          fi
           ls public/assets
+          test -f public/assets/people/human.glb
 
       - name: Build
         run: npm run build
